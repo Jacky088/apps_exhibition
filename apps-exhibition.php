@@ -3,7 +3,7 @@
  * Plugin Name: 应用页面插件
  * Plugin URI: https://github.com/Jacky088/apps_exhibition
  * Description: 推荐多个应用，支持后台管理、多端自适应、分类筛选、多下载按钮。
- * Version: 3.0.0
+ * Version: 3.0.1
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: 木木
@@ -27,13 +27,13 @@ if ( ! defined( 'APPS_EXHIBITION_FILE' ) ) {
 
 final class Apps_Exhibition {
 
-    const VERSION = '3.0.0';
+    const VERSION = '3.0.1';
 
     /**
      * 数据表结构版本。修改建表 SQL 或需要执行一次性数据迁移时必须递增此值，
      * 以便已安装的站点在升级插件后自动执行 dbDelta 与迁移逻辑。
      */
-    const DB_VERSION = '1.0.3';
+    const DB_VERSION = '1.0.4';
 
     const DB_VERSION_OPTION = 'apps_exhibition_db_version';
 
@@ -145,12 +145,6 @@ final class Apps_Exhibition {
             return;
         }
 
-        global $wpdb;
-        $col_check = $wpdb->get_results( "SHOW COLUMNS FROM {$this->table_name} LIKE 'app_badge'" );
-        if ( empty( $col_check ) ) {
-            $wpdb->query( "ALTER TABLE {$this->table_name} ADD app_badge varchar(50) NOT NULL DEFAULT '' AFTER app_name" );
-        }
-
         $this->install_schema();
         $this->install_default_options();
         $this->migrate_posters_option();
@@ -177,19 +171,21 @@ final class Apps_Exhibition {
             return;
         }
 
-        global $wpdb;
+        if ( ! wp_using_ext_object_cache() ) {
+            global $wpdb;
 
-        // 删除所有版本的前端缓存 transient（含旧版本残留与对应的 timeout 行）。
-        $prefixes = [
-            '_transient_apps_exhibition_all_data_v',
-            '_transient_timeout_apps_exhibition_all_data_v',
-            '_transient_apps_exhibition_sorted_v',
-            '_transient_timeout_apps_exhibition_sorted_v',
-        ];
+            // 删除所有版本的前端缓存 transient（含旧版本残留与对应的 timeout 行）。
+            $prefixes = [
+                '_transient_apps_exhibition_all_data_v',
+                '_transient_timeout_apps_exhibition_all_data_v',
+                '_transient_apps_exhibition_sorted_v',
+                '_transient_timeout_apps_exhibition_sorted_v',
+            ];
 
-        foreach ( $prefixes as $prefix ) {
-            $like = $wpdb->esc_like( $prefix ) . '%';
-            $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $like ) );
+            foreach ( $prefixes as $prefix ) {
+                $like = $wpdb->esc_like( $prefix ) . '%';
+                $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $like ) );
+            }
         }
 
         self::clear_frontend_cache();
@@ -212,12 +208,13 @@ final class Apps_Exhibition {
             app_name varchar(100) NOT NULL,
             app_badge varchar(50) NOT NULL DEFAULT '',
             app_description text NOT NULL,
-            app_icon varchar(255) NOT NULL,
-            app_platforms varchar(255) NOT NULL,
-            app_filter_category varchar(255) NOT NULL DEFAULT '',
+            app_icon text NOT NULL,
+            app_platforms text NOT NULL,
+            app_filter_category text NOT NULL,
             app_downloads text NOT NULL,
             created_at datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
-            PRIMARY KEY  (id)
+            PRIMARY KEY  (id),
+            KEY idx_created_at (created_at)
         ) $charset_collate;";
 
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -329,9 +326,9 @@ final class Apps_Exhibition {
             $name = self::strip_repeated_slashes( $row['app_name'] );
             $desc = self::strip_repeated_slashes( $row['app_description'] );
 
-            // 下载链接为 JSON（或旧版序列化）结构：解码后逐项清洗，变更时统一回写为 JSON
+            // 下载链接为 JSON（或旧版序列化）结构：解码后逐项清洗，并统一升级为 JSON 存储
             $downloads         = apps_exhibition_parse_downloads( $row['app_downloads'] );
-            $downloads_changed = false;
+            $downloads_changed = is_serialized( $row['app_downloads'] );
             foreach ( $downloads as $key => $dl ) {
                 $url  = self::strip_repeated_slashes( $dl['url'] ?? '' );
                 $text = self::strip_repeated_slashes( $dl['text'] ?? '' );
@@ -465,104 +462,146 @@ final class Apps_Exhibition {
     }
 
     /**
+     * 获取内置分类与平台的 SVG 图标定义（前后端共用单一数据源）。
+     *
+     * @return array
+     */
+    public static function get_builtin_icon_defs() {
+        return [
+            'default'  => self::get_default_item_icon_svg(),
+            'category' => [
+                [
+                    'exact' => [ '__all__', '全部', 'all' ],
+                    'svg'   => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'ai', 'agent', '智能' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><path d="M12 3.8v2.2" stroke="#1677FF" stroke-width="1.8" stroke-linecap="round"/><rect x="5.5" y="6" width="13" height="11.5" rx="3.5" fill="#BAE0FF" fill-opacity="0.35" stroke="#1677FF" stroke-width="1.6"/><circle cx="9.5" cy="11.2" r="1.3" fill="#1677FF"/><circle cx="14.5" cy="11.2" r="1.3" fill="#1677FF"/><path d="M10 14.5c.6.5 1.4.7 2 .7s1.4-.2 2-.7" stroke="#1677FF" stroke-width="1.4" stroke-linecap="round"/><path d="M3.8 11.5H5.5M18.5 11.5H20.2" stroke="#1677FF" stroke-width="1.6" stroke-linecap="round"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'emby' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><path d="M8.5 6.8c0-.7.8-1.1 1.4-.7l8.2 4.7c.6.4.6 1.3 0 1.6l-8.2 4.7c-.6.4-1.4 0-1.4-.7V6.8z" fill="#52C41A"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'jellyfin' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F9F0FF"/><path d="M12 4.5l6.5 4.5-2.5 9.5h-8L5.5 9 12 4.5z" fill="#722ED1"/><path d="M12 8.5l3.5 2.5-1.5 5h-4L8.5 11 12 8.5z" fill="#D3ADF7"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'plex' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF7E6"/><rect x="5.5" y="6.5" width="2.2" height="11" rx="1.1" fill="#434343"/><path d="M9 6.5l5.5 5.5-5.5 5.5h3.2l5.5-5.5-5.5-5.5H9z" fill="#FA8C16"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'audio', 'book', '书' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF2E8"/><path d="M5.5 17.5A2 2 0 017.5 16H18V6.5A1.5 1.5 0 0016.5 5h-9A2 2 0 005.5 7v10.5z" fill="#FFBB96" fill-opacity="0.35" stroke="#FA541C" stroke-width="1.6"/><path d="M5.5 17.5A2 2 0 017.5 16H18" stroke="#FA541C" stroke-width="1.6"/><path d="M8.5 10.5a3.5 3.5 0 017 0" stroke="#FA541C" stroke-width="1.6" stroke-linecap="round"/><rect x="7" y="10" width="2" height="3.5" rx="1" fill="#FA541C"/><rect x="15" y="10" width="2" height="3.5" rx="1" fill="#FA541C"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'navi', 'music', '音' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F7FF"/><path d="M9 16.5a2.2 2.2 0 11-2.2-2.2c.4 0 .9.1 1.2.3V7l8-2v7.5a2.2 2.2 0 11-2.2-2.2c.4 0 .9.1 1.2.3V7.2l-6 1.5V16.5z" fill="#1890FF"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'iptv', 'tv', '视' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF0F6"/><rect x="4" y="6.5" width="16" height="11.5" rx="2.5" stroke="#EB2F96" stroke-width="1.6" fill="#FFD6E7" fill-opacity="0.35"/><path d="M10.5 9.8l4.2 2.45-4.2 2.45V9.8z" fill="#EB2F96"/><path d="M9.5 4.5l2.5 2 2.5-2M9 19.5h6" stroke="#EB2F96" stroke-width="1.5" stroke-linecap="round"/></svg>',
+                ],
+                [
+                    'keywords' => [ '工', 'tool' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F5"/><path d="M14.7 6.3a3.2 3.2 0 00-3.9.5l3.4 3.4-1.4 1.4-3.4-3.4a3.2 3.2 0 00-.5 3.9l-4 4a1.5 1.5 0 002.1 2.1l4-4a3.2 3.2 0 003.9-.5l-3.4-3.4 1.4-1.4 3.4 3.4a3.2 3.2 0 00.5-3.9l-2.1-2.1z" fill="#595959"/></svg>',
+                ],
+                [
+                    'keywords' => [ '代理', 'proxy', 'clash' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6FFFB"/><path d="M4.5 11.5l14-6-6 14-2.5-5.5-5.5-2.5z" fill="#13C2C2"/><path d="M10 14l8.5-8.5" stroke="#E6FFFB" stroke-width="1.4"/></svg>',
+                ],
+            ],
+            'platform' => [
+                [
+                    'keywords' => [ 'androidtv', 'android tv' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><rect x="4" y="6" width="16" height="11.5" rx="2.5" stroke="#52C41A" stroke-width="1.6" fill="#D9F7BE" fill-opacity="0.35"/><path d="M9 3.8l2 2.2M15 3.8l-2 2.2" stroke="#52C41A" stroke-width="1.5" stroke-linecap="round"/><path d="M9.5 11.8a2.5 2.5 0 015 0v1h-5v-1z" fill="#52C41A"/><circle cx="11" cy="11.2" r="0.5" fill="#fff"/><circle cx="13" cy="11.2" r="0.5" fill="#fff"/><path d="M10 19l-1 2m6-2l1 2" stroke="#52C41A" stroke-width="1.5" stroke-linecap="round"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'android', '安卓' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><path d="M7.5 9.5a4.5 4.5 0 019 0v2h-9v-2zm-1.8-2.2l1.6 1.4M18.3 7.3l-1.6 1.4M6.5 12.5h11v5.5a2 2 0 01-2 2H8.5a2 2 0 01-2-2v-5.5z" fill="#52C41A"/><circle cx="10" cy="8.8" r="0.8" fill="#fff"/><circle cx="14" cy="8.8" r="0.8" fill="#fff"/></svg>',
+                ],
+                [
+                    'exact' => [ 'ios' ],
+                    'svg'   => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F7"/><path d="M15.98 12.47c-.01-1.21.54-2.13 1.65-2.8-.62-.89-1.56-1.38-2.8-1.47-1.17-.09-2.45.68-2.92.68-.49 0-1.63-.65-2.52-.65C7.55 8.26 5.6 9.7 5.6 12.63q0 1.3.48 2.68c.42 1.21 1.95 4.18 3.54 4.13.83-.02 1.42-.59 2.5-.59 1.05 0 1.59.59 2.52.59 1.6-.02 2.98-2.72 3.39-3.94-2.15-1.01-2.04-2.97-2.04-3.03zm-1.87-5.42c.9-1.07.82-2.04.79-2.39-.8.05-1.72.54-2.24 1.15-.58.65-.92 1.46-.84 2.37.86.07 1.65-.38 2.29-1.13z" fill="#1D1D1F"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'ipad' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="5" y="4" width="14" height="16" rx="2.5" fill="#BAE0FF" fill-opacity="0.35" stroke="#1677FF" stroke-width="1.6"/><rect x="6.8" y="5.8" width="10.4" height="12.4" rx="1.5" stroke="#1677FF" stroke-width="1" stroke-opacity="0.6"/><path d="M10.5 16.5h3" stroke="#1677FF" stroke-width="1.5" stroke-linecap="round"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'tvos', 'appletv' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F7"/><rect x="4.5" y="5.5" width="15" height="13" rx="3.5" fill="#E4E5E8" stroke="#1D1D1F" stroke-width="1.5"/><path d="M8.2 9.5c-.1.2-.4.4-.7.4-.1-.3.2-.6.4-.8.2-.2.5-.3.7-.3 0 .3-.1.5-.4.7zm.8 2.1c0 .7.5 1 .5 1-.2.4-.4.8-.8.8-.3 0-.4-.2-.8-.2s-.5.2-.8.2c-.4 0-.8-.6-1-1.1-.4-1 0-2.1.8-2.1.4 0 .7.2.9.2.2 0 .5-.3.9-.3.2 0 .8.1 1.1.5-.7.3-.7.8-.7.8z" fill="#1D1D1F"/><path d="M12.5 9.2v5M11.5 10.3h2M14.5 11.2l1.2 3.2 1.2-3.2" stroke="#1D1D1F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'mac' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="4.5" y="5.5" width="15" height="10" rx="1.5" stroke="#1677FF" stroke-width="1.6" fill="#BAE0FF" fill-opacity="0.35"/><circle cx="12" cy="7" r="0.6" fill="#1677FF"/><path d="M9.5 18.5h5m-2.5-3v3" stroke="#1677FF" stroke-width="1.6" stroke-linecap="round"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'win' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><path d="M4.5 5.5l6-.8v6.3h-6V5.5zm7-.9l7.5-1v7.2h-7.5V4.6zM4.5 12.5h6v6.3l-6-.8v-5.5zm7 0h7.5v7.2l-7.5-1v-6.2z" fill="#0078D4"/></svg>',
+                ],
+                [
+                    'keywords' => [ 'linux' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFFBE6"/><path d="M12 4.5a3 3 0 00-3 3v4a3 3 0 006 0v-4a3 3 0 00-3-3z" fill="#262626"/><ellipse cx="12" cy="13" rx="3.5" ry="4" fill="#FAAD14"/><polygon points="11,8 13,8 12,9.5" fill="#FA8C16"/></svg>',
+                ],
+                [
+                    'keywords' => [ '鸿蒙', 'harmony', 'hos' ],
+                    'svg'      => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#EBF3FF"/><circle cx="12" cy="10" r="4.2" stroke="#0A59F7" stroke-width="2.2"/><path d="M6 16.8h12" stroke="#0A59F7" stroke-width="2.2" stroke-linecap="round"/></svg>',
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * 根据名称匹配内置 SVG 图标。
+     */
+    private static function match_builtin_icon_svg( $name, $group ) {
+        $defs  = self::get_builtin_icon_defs();
+        $rules = $defs[ $group ] ?? [];
+        $n     = strtolower( trim( (string) $name ) );
+
+        foreach ( $rules as $rule ) {
+            if ( ! empty( $rule['exact'] ) && in_array( $n, $rule['exact'], true ) ) {
+                return $rule['svg'];
+            }
+            if ( ! empty( $rule['keywords'] ) ) {
+                foreach ( $rule['keywords'] as $kw ) {
+                    if ( false !== strpos( $n, $kw ) ) {
+                        return $rule['svg'];
+                    }
+                }
+            }
+        }
+
+        return $defs['default'];
+    }
+
+    /**
      * 获取分类对应的专属图标 HTML
      */
     public static function get_category_icon_html( $name ) {
-        $trim_name = trim( (string) $name );
+        $trim_name      = trim( (string) $name );
         $category_icons = self::get_all_category_icons();
         if ( ! empty( $category_icons[ $trim_name ] ) ) {
             $url = esc_url( $category_icons[ $trim_name ] );
             return '<span class="ae-item-icon ae-item-icon-custom"><img src="' . $url . '" alt="' . esc_attr( $trim_name ) . '" class="ae-custom-icon-img" width="22" height="22" loading="lazy" decoding="async" /></span>';
         }
 
-        $n = strtolower( $trim_name );
-        $svg = '';
-
-        if ( '__all__' === $n || '全部' === $n || 'all' === $n ) {
-            // 全部 / 四宫格矩阵 (蓝)
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/></svg>';
-        } elseif ( false !== strpos( $n, 'ai' ) || false !== strpos( $n, 'agent' ) || false !== strpos( $n, '智能' ) ) {
-            // 机器人/AI 徽标 (蓝)
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><path d="M12 3.8v2.2" stroke="#1677FF" stroke-width="1.8" stroke-linecap="round"/><rect x="5.5" y="6" width="13" height="11.5" rx="3.5" fill="#BAE0FF" fill-opacity="0.35" stroke="#1677FF" stroke-width="1.6"/><circle cx="9.5" cy="11.2" r="1.3" fill="#1677FF"/><circle cx="14.5" cy="11.2" r="1.3" fill="#1677FF"/><path d="M10 14.5c.6.5 1.4.7 2 .7s1.4-.2 2-.7" stroke="#1677FF" stroke-width="1.4" stroke-linecap="round"/><path d="M3.8 11.5H5.5M18.5 11.5H20.2" stroke="#1677FF" stroke-width="1.6" stroke-linecap="round"/></svg>';
-        } elseif ( false !== strpos( $n, 'emby' ) ) {
-            // Emby 绿色播放三角
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><path d="M8.5 6.8c0-.7.8-1.1 1.4-.7l8.2 4.7c.6.4.6 1.3 0 1.6l-8.2 4.7c-.6.4-1.4 0-1.4-.7V6.8z" fill="#52C41A"/></svg>';
-        } elseif ( false !== strpos( $n, 'jellyfin' ) ) {
-            // Jellyfin 紫色多面体宝石
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F9F0FF"/><path d="M12 4.5l6.5 4.5-2.5 9.5h-8L5.5 9 12 4.5z" fill="#722ED1"/><path d="M12 8.5l3.5 2.5-1.5 5h-4L8.5 11 12 8.5z" fill="#D3ADF7"/></svg>';
-        } elseif ( false !== strpos( $n, 'plex' ) ) {
-            // Plex 柔和金底 + 官方标志性双色斜角箭（统一浅色调，告别死黑突兀块）
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF7E6"/><rect x="5.5" y="6.5" width="2.2" height="11" rx="1.1" fill="#434343"/><path d="M9 6.5l5.5 5.5-5.5 5.5h3.2l5.5-5.5-5.5-5.5H9z" fill="#FA8C16"/></svg>';
-        } elseif ( false !== strpos( $n, 'audio' ) || false !== strpos( $n, 'book' ) || false !== strpos( $n, '书' ) ) {
-            // Audiobook 暖橙耳机听书（书本与耳机平衡感）
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF2E8"/><path d="M5.5 17.5A2 2 0 017.5 16H18V6.5A1.5 1.5 0 0016.5 5h-9A2 2 0 005.5 7v10.5z" fill="#FFBB96" fill-opacity="0.35" stroke="#FA541C" stroke-width="1.6"/><path d="M5.5 17.5A2 2 0 017.5 16H18" stroke="#FA541C" stroke-width="1.6"/><path d="M8.5 10.5a3.5 3.5 0 017 0" stroke="#FA541C" stroke-width="1.6" stroke-linecap="round"/><rect x="7" y="10" width="2" height="3.5" rx="1" fill="#FA541C"/><rect x="15" y="10" width="2" height="3.5" rx="1" fill="#FA541C"/></svg>';
-        } elseif ( false !== strpos( $n, 'navi' ) || false !== strpos( $n, 'music' ) || false !== strpos( $n, '音' ) ) {
-            // Navidrome 蓝色音符微标
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F7FF"/><path d="M9 16.5a2.2 2.2 0 11-2.2-2.2c.4 0 .9.1 1.2.3V7l8-2v7.5a2.2 2.2 0 11-2.2-2.2c.4 0 .9.1 1.2.3V7.2l-6 1.5V16.5z" fill="#1890FF"/></svg>';
-        } elseif ( false !== strpos( $n, 'iptv' ) || false !== strpos( $n, 'tv' ) || false !== strpos( $n, '视' ) ) {
-            // IPTV 品红窄边宽屏电视 + 播放图标
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF0F6"/><rect x="4" y="6.5" width="16" height="11.5" rx="2.5" stroke="#EB2F96" stroke-width="1.6" fill="#FFD6E7" fill-opacity="0.35"/><path d="M10.5 9.8l4.2 2.45-4.2 2.45V9.8z" fill="#EB2F96"/><path d="M9.5 4.5l2.5 2 2.5-2M9 19.5h6" stroke="#EB2F96" stroke-width="1.5" stroke-linecap="round"/></svg>';
-        } elseif ( false !== strpos( $n, '工' ) || false !== strpos( $n, 'tool' ) ) {
-            // 工具 现代多功能扳手与螺丝刀微标
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F5"/><path d="M14.7 6.3a3.2 3.2 0 00-3.9.5l3.4 3.4-1.4 1.4-3.4-3.4a3.2 3.2 0 00-.5 3.9l-4 4a1.5 1.5 0 002.1 2.1l4-4a3.2 3.2 0 003.9-.5l-3.4-3.4 1.4-1.4 3.4 3.4a3.2 3.2 0 00.5-3.9l-2.1-2.1z" fill="#595959"/></svg>';
-        } elseif ( false !== strpos( $n, '代理' ) || false !== strpos( $n, 'proxy' ) || false !== strpos( $n, 'clash' ) ) {
-            // 代理 航行纸飞机微标 (青色)
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6FFFB"/><path d="M4.5 11.5l14-6-6 14-2.5-5.5-5.5-2.5z" fill="#13C2C2"/><path d="M10 14l8.5-8.5" stroke="#E6FFFB" stroke-width="1.4"/></svg>';
-        } else {
-            // 统一默认图标（未预置专属图标的新增分类）
-            $svg = self::get_default_item_icon_svg();
-        }
-
-        return '<span class="ae-item-icon">' . $svg . '</span>';
+        return '<span class="ae-item-icon">' . self::match_builtin_icon_svg( $trim_name, 'category' ) . '</span>';
     }
 
     /**
      * 获取平台对应的专属图标 HTML
      */
     public static function get_platform_icon_html( $name ) {
-        $trim_name = trim( (string) $name );
+        $trim_name      = trim( (string) $name );
         $platform_icons = self::get_all_platform_icons();
         if ( ! empty( $platform_icons[ $trim_name ] ) ) {
             $url = esc_url( $platform_icons[ $trim_name ] );
             return '<span class="ae-item-icon ae-item-icon-custom"><img src="' . $url . '" alt="' . esc_attr( $trim_name ) . '" class="ae-custom-icon-img" width="22" height="22" loading="lazy" decoding="async" /></span>';
         }
 
-        $n = strtolower( $trim_name );
-        $svg = '';
-
-        if ( 'androidtv' === $n || false !== strpos( $n, 'androidtv' ) || false !== strpos( $n, 'android tv' ) ) {
-            // AndroidTV 绿色电视 + 机器人 (与 Android 系列风格呼应)
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><rect x="4" y="6" width="16" height="11.5" rx="2.5" stroke="#52C41A" stroke-width="1.6" fill="#D9F7BE" fill-opacity="0.35"/><path d="M9 3.8l2 2.2M15 3.8l-2 2.2" stroke="#52C41A" stroke-width="1.5" stroke-linecap="round"/><path d="M9.5 11.8a2.5 2.5 0 015 0v1h-5v-1z" fill="#52C41A"/><circle cx="11" cy="11.2" r="0.5" fill="#fff"/><circle cx="13" cy="11.2" r="0.5" fill="#fff"/><path d="M10 19l-1 2m6-2l1 2" stroke="#52C41A" stroke-width="1.5" stroke-linecap="round"/></svg>';
-        } elseif ( 'android' === $n || false !== strpos( $n, 'android' ) || false !== strpos( $n, '安卓' ) ) {
-            // Android 官方经典绿色机器人
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><path d="M7.5 9.5a4.5 4.5 0 019 0v2h-9v-2zm-1.8-2.2l1.6 1.4M18.3 7.3l-1.6 1.4M6.5 12.5h11v5.5a2 2 0 01-2 2H8.5a2 2 0 01-2-2v-5.5z" fill="#52C41A"/><circle cx="10" cy="8.8" r="0.8" fill="#fff"/><circle cx="14" cy="8.8" r="0.8" fill="#fff"/></svg>';
-        } elseif ( 'ios' === $n ) {
-            // iOS 纯正 Apple 经典徽标（标准大比例，饱满清晰）
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F7"/><path d="M15.98 12.47c-.01-1.21.54-2.13 1.65-2.8-.62-.89-1.56-1.38-2.8-1.47-1.17-.09-2.45.68-2.92.68-.49 0-1.63-.65-2.52-.65C7.55 8.26 5.6 9.7 5.6 12.63q0 1.3.48 2.68c.42 1.21 1.95 4.18 3.54 4.13.83-.02 1.42-.59 2.5-.59 1.05 0 1.59.59 2.52.59 1.6-.02 2.98-2.72 3.39-3.94-2.15-1.01-2.04-2.97-2.04-3.03zm-1.87-5.42c.9-1.07.82-2.04.79-2.39-.8.05-1.72.54-2.24 1.15-.58.65-.92 1.46-.84 2.37.86.07 1.65-.38 2.29-1.13z" fill="#1D1D1F"/></svg>';
-        } elseif ( 'ipados' === $n || false !== strpos( $n, 'ipad' ) ) {
-            // iPadOS 现代全面屏 iPad (全面屏圆角 + 底部触控指示条)
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="5" y="4" width="14" height="16" rx="2.5" fill="#BAE0FF" fill-opacity="0.35" stroke="#1677FF" stroke-width="1.6"/><rect x="6.8" y="5.8" width="10.4" height="12.4" rx="1.5" stroke="#1677FF" stroke-width="1" stroke-opacity="0.6"/><path d="M10.5 16.5h3" stroke="#1677FF" stroke-width="1.5" stroke-linecap="round"/></svg>';
-        } elseif ( 'tvos' === $n || false !== strpos( $n, 'appletv' ) ) {
-            // tvOS 柔和灰底 + 纯正 Apple TV 徽标 (告别死黑突兀块)
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F7"/><rect x="4.5" y="5.5" width="15" height="13" rx="3.5" fill="#E4E5E8" stroke="#1D1D1F" stroke-width="1.5"/><path d="M8.2 9.5c-.1.2-.4.4-.7.4-.1-.3.2-.6.4-.8.2-.2.5-.3.7-.3 0 .3-.1.5-.4.7zm.8 2.1c0 .7.5 1 .5 1-.2.4-.4.8-.8.8-.3 0-.4-.2-.8-.2s-.5.2-.8.2c-.4 0-.8-.6-1-1.1-.4-1 0-2.1.8-2.1.4 0 .7.2.9.2.2 0 .5-.3.9-.3.2 0 .8.1 1.1.5-.7.3-.7.8-.7.8z" fill="#1D1D1F"/><path d="M12.5 9.2v5M11.5 10.3h2M14.5 11.2l1.2 3.2 1.2-3.2" stroke="#1D1D1F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        } elseif ( 'macos' === $n || false !== strpos( $n, 'mac' ) ) {
-            // macOS 现代 MacBook/iMac 全面屏显示器微标
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="4.5" y="5.5" width="15" height="10" rx="1.5" stroke="#1677FF" stroke-width="1.6" fill="#BAE0FF" fill-opacity="0.35"/><circle cx="12" cy="7" r="0.6" fill="#1677FF"/><path d="M9.5 18.5h5m-2.5-3v3" stroke="#1677FF" stroke-width="1.6" stroke-linecap="round"/></svg>';
-        } elseif ( 'windows' === $n || false !== strpos( $n, 'win' ) ) {
-            // Windows 微软 Win11 官方四格徽标
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><path d="M4.5 5.5l6-.8v6.3h-6V5.5zm7-.9l7.5-1v7.2h-7.5V4.6zM4.5 12.5h6v6.3l-6-.8v-5.5zm7 0h7.5v7.2l-7.5-1v-6.2z" fill="#0078D4"/></svg>';
-        } elseif ( false !== strpos( $n, 'linux' ) ) {
-            // Linux 暖色底经典企鹅
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFFBE6"/><path d="M12 4.5a3 3 0 00-3 3v4a3 3 0 006 0v-4a3 3 0 00-3-3z" fill="#262626"/><ellipse cx="12" cy="13" rx="3.5" ry="4" fill="#FAAD14"/><polygon points="11,8 13,8 12,9.5" fill="#FA8C16"/></svg>';
-        } elseif ( false !== strpos( $n, '鸿蒙' ) || false !== strpos( $n, 'harmony' ) || false !== strpos( $n, 'hos' ) ) {
-            // 鸿蒙系统 (HarmonyOS) 官方双环微标
-            $svg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#EBF3FF"/><circle cx="12" cy="10" r="4.2" stroke="#0A59F7" stroke-width="2.2"/><path d="M6 16.8h12" stroke="#0A59F7" stroke-width="2.2" stroke-linecap="round"/></svg>';
-        } else {
-            // 统一默认图标（未预置专属图标的新增平台）
-            $svg = self::get_default_item_icon_svg();
-        }
-
-        return '<span class="ae-item-icon">' . $svg . '</span>';
+        return '<span class="ae-item-icon">' . self::match_builtin_icon_svg( $trim_name, 'platform' ) . '</span>';
     }
 
     /**
@@ -676,7 +715,11 @@ final class Apps_Exhibition {
         }
 
         $items = array_filter( array_map( function ( $part ) {
-            return sanitize_text_field( trim( $part ) );
+            $clean = sanitize_text_field( trim( $part ) );
+            if ( '' === $clean ) {
+                return '';
+            }
+            return function_exists( 'mb_substr' ) ? mb_substr( $clean, 0, 30, 'UTF-8' ) : substr( $clean, 0, 30 );
         }, $parts ), function ( $v ) {
             return $v !== '';
         } );
@@ -691,6 +734,9 @@ final class Apps_Exhibition {
             }
             $seen[ $key ] = true;
             $unique[]     = $item;
+            if ( count( $unique ) >= 50 ) {
+                break;
+            }
         }
 
         return array_values( $unique );
@@ -1042,6 +1088,14 @@ final class Apps_Exhibition {
             'resetDefaultIcon'        => __( '恢复默认图标', 'apps-exhibition' ),
             'iconChangedHint'         => __( '已更换图标，点击下方保存后生效。', 'apps-exhibition' ),
             'iconResetHint'           => __( '已恢复默认图标，点击下方保存后生效。', 'apps-exhibition' ),
+            'iconDefs'                => self::get_builtin_icon_defs(),
+            'copySuffix'              => __( ' - 副本', 'apps-exhibition' ),
+            'totalItemsTpl'           => __( '共 %d 条', 'apps-exhibition' ),
+            'resetFilterToast'        => __( '已重置搜索与筛选条件', 'apps-exhibition' ),
+            'previewBtn'              => __( '预览', 'apps-exhibition' ),
+            'totalCatsTpl'            => __( '共 %d 个分类', 'apps-exhibition' ),
+            'invalidDownloadUrl'      => __( '下载链接格式无效（仅支持 http:// 或 https:// 开头）。', 'apps-exhibition' ),
+            'moveConfirmTitle'        => __( '确认批量移动分类？', 'apps-exhibition' ),
         ] );
     }
 
@@ -1074,9 +1128,18 @@ final class Apps_Exhibition {
         $posters = array_slice( $posters, 0, self::MAX_POSTERS );
 
         $posters = array_map( function( $item ) {
+            $raw_dl_url  = isset( $item['download_url'] ) ? trim( (string) $item['download_url'] ) : '';
+            $safe_dl_url = '';
+            if ( '' !== $raw_dl_url ) {
+                $normalized = function_exists( 'sanitize_and_normalize_url' ) ? sanitize_and_normalize_url( $raw_dl_url ) : $raw_dl_url;
+                if ( self::is_safe_url( $normalized ) ) {
+                    $safe_dl_url = esc_url_raw( $normalized );
+                }
+            }
+
             return [
                 'url'           => esc_url_raw( $item['url'] ),
-                'download_url'  => isset( $item['download_url'] ) && ! empty( $item['download_url'] ) ? esc_url_raw( $item['download_url'] ) : '',
+                'download_url'  => $safe_dl_url,
                 'download_text' => isset( $item['download_text'] ) ? sanitize_text_field( $item['download_text'] ) : '',
             ];
         }, $posters );
@@ -1103,7 +1166,9 @@ final class Apps_Exhibition {
             apps_exhibition_delete_orphan_attachments( $removed_urls );
         }
 
-        wp_safe_redirect( add_query_arg( [ 'message' => 'home_posters_saved' ], wp_get_referer() ) );
+        $referer       = wp_get_referer();
+        $redirect_base = $referer ? $referer : admin_url( 'admin.php?page=apps-exhibition&tab=home_posters' );
+        wp_safe_redirect( add_query_arg( [ 'message' => 'home_posters_saved' ], $redirect_base ) );
         exit;
     }
 }

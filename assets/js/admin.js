@@ -23,8 +23,28 @@ jQuery(document).ready(function($) {
     ensureNoticesAtTop();
     setTimeout(ensureNoticesAtTop, 80);
 
+    function setBgImage($el, url) {
+        if (!url) {
+            $el.css('background-image', 'none');
+            return;
+        }
+        var safe = String(url).replace(/["'()\\\r\n]/g, encodeURIComponent);
+        $el.css('background-image', 'url("' + safe + '")');
+    }
+
+    function isSafeHttpUrl(url) {
+        try {
+            var parsed = new URL(String(url || '').trim());
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        } catch (e) {
+            return false;
+        }
+    }
+
     function showToast(msg, isError) {
-        var $toast = $('<div class="ae-sort-toast' + (isError ? ' ae-toast-error' : '') + '">' + msg + '</div>');
+        var $toast = $('<div class="ae-sort-toast"></div>')
+            .toggleClass('ae-toast-error', !!isError)
+            .text(msg == null ? '' : String(msg));
         $('body').append($toast);
         setTimeout(function() {
             $toast.fadeOut(300, function() { $toast.remove(); });
@@ -68,9 +88,7 @@ jQuery(document).ready(function($) {
             $('#app_badge').val(data.badge || '');
             $('#app_description').val(data.description);
             $('#app_icon').val(data.icon);
-            if (data.icon) {
-                $('#app_icon_preview').css('background-image', 'url(' + data.icon + ')');
-            }
+            setBgImage($('#app_icon_preview'), data.icon);
             if (data.platforms) {
                 data.platforms.split(',').forEach(function(p) {
                     var $cb = $form.find('input[name="app_platforms[]"][value="' + $.escapeSelector(p.trim()) + '"]');
@@ -197,7 +215,7 @@ jQuery(document).ready(function($) {
         var originalName = $row.attr('data-name') || '';
         openModal('clone', {
             id: 0,
-            name: originalName ? (originalName + ' - 副本') : '',
+            name: originalName ? (originalName + (l10n.copySuffix || ' - 副本')) : '',
             badge: $row.attr('data-badge'),
             description: $row.attr('data-description'),
             icon: $row.attr('data-icon'),
@@ -306,7 +324,7 @@ jQuery(document).ready(function($) {
 
     function applyIcon(url) {
         $('#app_icon').val(url);
-        $('#app_icon_preview').css('background-image', 'url(' + url + ')');
+        setBgImage($('#app_icon_preview'), url);
     }
 
     $('#upload_icon_button').on('click', function(e) {
@@ -351,7 +369,7 @@ jQuery(document).ready(function($) {
     $('#remove_icon_button').on('click', function(e) {
         e.preventDefault();
         if (!$('#app_icon').val()) { clearIconField(); return; }
-        $('#ae-icon-remove-preview').css('background-image', 'url(' + $('#app_icon').val() + ')');
+        setBgImage($('#ae-icon-remove-preview'), $('#app_icon').val());
         $iconRemoveOverlay.fadeIn(200);
     });
 
@@ -432,30 +450,40 @@ jQuery(document).ready(function($) {
     // 表单提交校验
     $form.on('submit', function() {
         if (!$('#app_name').val().trim() || !$('#app_description').val().trim() || !$('#app_icon').val().trim()) {
-            alert(l10n.fillRequired || '请填写所有必填项 (应用名称、描述、图标)。');
+            showToast(l10n.fillRequired || '请填写所有必填项 (应用名称、描述、图标)。', true);
             return false;
         }
         if ($form.find('input[name="app_platforms[]"]:checked').length === 0) {
-            alert(l10n.selectPlatform || '请至少选择一个平台分类。');
+            showToast(l10n.selectPlatform || '请至少选择一个平台分类。', true);
             return false;
         }
         if ($form.find('input[name="app_filter_category[]"]:checked').length === 0) {
-            alert(l10n.selectFilter || '请至少选择一个筛选分类。');
+            showToast(l10n.selectFilter || '请至少选择一个筛选分类。', true);
             return false;
         }
         var hasValid = false, valid = true;
         $('#downloads_container .download-item').each(function() {
             var url = $(this).find('input[name="download_url[]"]').val().trim();
             var text = $(this).find('input[name="download_text[]"]').val().trim();
-            if (url && text) { hasValid = true; }
+            if (url && text) {
+                if (!isSafeHttpUrl(url)) {
+                    showToast(l10n.invalidDownloadUrl || '下载链接格式无效（仅支持 http:// 或 https:// 开头）。', true);
+                    valid = false;
+                    return false;
+                }
+                hasValid = true;
+            }
             else if (url || text) {
-                alert(l10n.fillDownload || '请确保所有下载链接和按钮文字均已填写。');
+                showToast(l10n.fillDownload || '请确保所有下载链接和按钮文字均已填写。', true);
                 valid = false;
                 return false;
             }
         });
+        if (!valid) {
+            return false;
+        }
         if (!hasValid) {
-            alert(l10n.needOneDownload || '请至少填写一个完整下载链接（URL和按钮文字）。');
+            showToast(l10n.needOneDownload || '请至少填写一个完整下载链接（URL和按钮文字）。', true);
             return false;
         }
 
@@ -559,7 +587,7 @@ jQuery(document).ready(function($) {
     function renderPagination() {
         var $visibleRows = getVisibleRows();
         var total = $visibleRows.length;
-        $('#ae-pagination-total').text('共 ' + total + ' 条');
+        $('#ae-pagination-total').text((l10n.totalItemsTpl || '共 %d 条').replace('%d', total));
 
         updateEmptyState(total);
 
@@ -664,7 +692,7 @@ jQuery(document).ready(function($) {
         $('#ae-search-input').val('');
         applySearch('');
         $('#ae-category-filter').val('').trigger('change');
-        showToast('已重置搜索与筛选条件');
+        showToast(l10n.resetFilterToast || '已重置搜索与筛选条件');
     });
 
     // =============================================
@@ -797,7 +825,7 @@ jQuery(document).ready(function($) {
     // 批量删除
     function handleBulkDelete() {
         var $checked = $('.ae-row-check:checked');
-        if ($checked.length === 0) { alert(l10n.noBulkSelected || '请先勾选需要操作的应用。'); return; }
+        if ($checked.length === 0) { showToast(l10n.noBulkSelected || '请先勾选需要操作的应用。', true); return; }
 
         openConfirm({
             title: l10n.confirmBulkDeleteTitle || '确认批量删除所选应用？',
@@ -821,7 +849,7 @@ jQuery(document).ready(function($) {
     // 批量移动分类
     function openMoveModal() {
         var $checked = $('.ae-row-check:checked');
-        if ($checked.length === 0) { alert(l10n.noBulkSelected || '请先勾选需要操作的应用。'); return; }
+        if ($checked.length === 0) { showToast(l10n.noBulkSelected || '请先勾选需要操作的应用。', true); return; }
 
         var ids = [];
         var catMap = {};
@@ -858,13 +886,23 @@ jQuery(document).ready(function($) {
     $('#ae-move-modal-close, #ae-move-cancel').on('click', closeMoveModal);
     $moveOverlay.on('click', function(e) { if ($(e.target).is($moveOverlay)) closeMoveModal(); });
 
-    $('#ae-bulk-move-form').on('submit', function() {
+    $('#ae-bulk-move-form').on('submit', function(e) {
+        e.preventDefault();
         if (!$('#ae-move-target').val()) {
-            alert(l10n.moveSelectTarget || '请选择目标分类。');
+            showToast(l10n.moveSelectTarget || '请选择目标分类。', true);
             return false;
         }
         syncRedirectInputs();
-        return confirm(l10n.moveConfirm || '确认移动所选应用的分类？');
+        var formEl = this;
+        openConfirm({
+            title: l10n.moveConfirmTitle || '确认批量移动分类？',
+            lead: l10n.moveConfirm || '确认移动所选应用的分类？此操作将立即生效。',
+            okText: l10n.confirmBtn || '确认',
+            onConfirm: function() {
+                formEl.submit();
+            }
+        });
+        return false;
     });
 
     // =============================================
@@ -1112,9 +1150,9 @@ jQuery(document).ready(function($) {
                     '</div>' +
                     '<div class="poster-right-panel">' +
                     '<button type="button" class="poster-action-btn poster-preview-action" data-url="' + escAttr(posters[i].url) + '">' +
-                    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> <span>预览</span></button>' +
+                    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> <span>' + escAttr(l10n.previewBtn || '预览') + '</span></button>' +
                     '<button type="button" class="poster-action-btn poster-delete-action">' +
-                    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg> <span>删除</span></button>' +
+                    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg> <span>' + escAttr(l10n.deleteBtn || '删除') + '</span></button>' +
                     '</div></div>';
             }
             $('#poster_config_list').html(config);
@@ -1127,12 +1165,12 @@ jQuery(document).ready(function($) {
             var oldUrl = (cur[index] && cur[index].url) ? cur[index].url : '';
             posterConfirmTarget = { mode: mode, index: index, newUrl: newUrl || '' };
 
-            $('#ae-poster-confirm-old').css('background-image', oldUrl ? 'url("' + oldUrl + '")' : 'none');
+            setBgImage($('#ae-poster-confirm-old'), oldUrl);
 
             if (mode === 'change') {
                 $('#ae-poster-confirm-title').text(l10n.confirmChangePosterTitle || '确认更换海报图片？');
                 $('#ae-poster-confirm-lead').text(l10n.confirmChangePosterLead || '即将用新选择的图片替换当前海报图片：');
-                $('#ae-poster-confirm-new').css('background-image', newUrl ? 'url("' + newUrl + '")' : 'none');
+                setBgImage($('#ae-poster-confirm-new'), newUrl);
                 $('#ae-poster-confirm-new-wrap, #ae-poster-confirm-arrow').show();
                 $('#ae-poster-confirm-ok').text(l10n.confirmChangePosterBtn || '确认更换');
             } else {
@@ -1175,13 +1213,13 @@ jQuery(document).ready(function($) {
         var uploadFrame = null, changeFrame = null, changeIdx = -1;
         $('#upload_home_poster').on('click', function(e) {
             e.preventDefault();
-            if (getPostersArray().length >= MAX_POSTERS) { alert(l10n.maxPostersAlert || '已达最大海报数量限制。'); return; }
+            if (getPostersArray().length >= MAX_POSTERS) { showToast(l10n.maxPostersAlert || '已达最大海报数量限制。', true); return; }
             if (uploadFrame) { uploadFrame.open(); return; }
             uploadFrame = wp.media({ title: l10n.selectPosterTitle || '选择海报图片', button: { text: l10n.insertBtn || '插入' }, multiple: true });
             uploadFrame.on('select', function() {
                 var atts = uploadFrame.state().get('selection').toArray();
                 var cur = getPostersArray();
-                if (cur.length + atts.length > MAX_POSTERS) { alert(l10n.maxPostersExceed || '超过最大海报限制'); return; }
+                if (cur.length + atts.length > MAX_POSTERS) { showToast(l10n.maxPostersExceed || '超过最大海报限制', true); return; }
                 atts.forEach(function(att) { cur.push({ url: att.attributes.url, download_url: '', download_text: '' }); });
                 $(HOME_POSTERS_INPUT).val(JSON.stringify(cur));
                 renderConfig(cur);
@@ -1273,8 +1311,9 @@ jQuery(document).ready(function($) {
         var MAX_ITEMS = 50;
         var MAX_LEN = 30;
 
-        // 统一默认图标（未预置专属图标的新增分类与平台共用，保证视觉统一）
-        var DEFAULT_ITEM_ICON_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F0F5FF"/><path d="M12 4.5l7 3.5-7 3.5-7-3.5 7-3.5z" stroke="#2F54EB" stroke-width="1.8" stroke-linejoin="round" fill="#2F54EB" fill-opacity="0.15"/><path d="M5 11.5l7 3.5 7-3.5" stroke="#2F54EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 15.5l7 3.5 7-3.5" stroke="#2F54EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        // 统一默认图标（优先复用 PHP 端通过 wp_localize_script 下发的 iconDefs）
+        var iconDefs = l10n.iconDefs || {};
+        var DEFAULT_ITEM_ICON_SVG = iconDefs.default || '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F0F5FF"/><path d="M12 4.5l7 3.5-7 3.5-7-3.5 7-3.5z" stroke="#2F54EB" stroke-width="1.8" stroke-linejoin="round" fill="#2F54EB" fill-opacity="0.15"/><path d="M5 11.5l7 3.5 7-3.5" stroke="#2F54EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 15.5l7 3.5 7-3.5" stroke="#2F54EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
         function cleanName(raw) {
             return String(raw == null ? '' : raw).replace(/[\r\n]+/g, ' ').replace(/[,，]/g, '').trim();
@@ -1307,7 +1346,7 @@ jQuery(document).ready(function($) {
 
             // 更新分类数量统计
             if ($editor.find('input[name="filter_categories"]').length) {
-                $('#ae-filter-cat-text').text('共 ' + values.length + ' 个分类');
+                $('#ae-filter-cat-text').text((l10n.totalCatsTpl || '共 %d 个分类').replace('%d', values.length));
             }
         }
 
@@ -1322,52 +1361,20 @@ jQuery(document).ready(function($) {
         }
 
         function getItemIconSvg(name, isPlatform) {
-            var n = (name || '').toLowerCase();
-            if (isPlatform) {
-                if (n.indexOf('androidtv') !== -1 || n.indexOf('android tv') !== -1) {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><rect x="4" y="6" width="16" height="11.5" rx="2.5" stroke="#52C41A" stroke-width="1.6" fill="#D9F7BE" fill-opacity="0.35"/><path d="M9 3.8l2 2.2M15 3.8l-2 2.2" stroke="#52C41A" stroke-width="1.5" stroke-linecap="round"/><path d="M9.5 11.8a2.5 2.5 0 015 0v1h-5v-1z" fill="#52C41A"/><circle cx="11" cy="11.2" r="0.5" fill="#fff"/><circle cx="13" cy="11.2" r="0.5" fill="#fff"/><path d="M10 19l-1 2m6-2l1 2" stroke="#52C41A" stroke-width="1.5" stroke-linecap="round"/></svg>';
-                } else if (n.indexOf('android') !== -1 || n.indexOf('安卓') !== -1) {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><path d="M7.5 9.5a4.5 4.5 0 019 0v2h-9v-2zm-1.8-2.2l1.6 1.4M18.3 7.3l-1.6 1.4M6.5 12.5h11v5.5a2 2 0 01-2 2H8.5a2 2 0 01-2-2v-5.5z" fill="#52C41A"/><circle cx="10" cy="8.8" r="0.8" fill="#fff"/><circle cx="14" cy="8.8" r="0.8" fill="#fff"/></svg>';
-                } else if (n === 'ios') {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F7"/><path d="M15.98 12.47c-.01-1.21.54-2.13 1.65-2.8-.62-.89-1.56-1.38-2.8-1.47-1.17-.09-2.45.68-2.92.68-.49 0-1.63-.65-2.52-.65C7.55 8.26 5.6 9.7 5.6 12.63q0 1.3.48 2.68c.42 1.21 1.95 4.18 3.54 4.13.83-.02 1.42-.59 2.5-.59 1.05 0 1.59.59 2.52.59 1.6-.02 2.98-2.72 3.39-3.94-2.15-1.01-2.04-2.97-2.04-3.03zm-1.87-5.42c.9-1.07.82-2.04.79-2.39-.8.05-1.72.54-2.24 1.15-.58.65-.92 1.46-.84 2.37.86.07 1.65-.38 2.29-1.13z" fill="#1D1D1F"/></svg>';
-                } else if (n.indexOf('ipad') !== -1) {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="5" y="4" width="14" height="16" rx="2.5" fill="#BAE0FF" fill-opacity="0.35" stroke="#1677FF" stroke-width="1.6"/><rect x="6.8" y="5.8" width="10.4" height="12.4" rx="1.5" stroke="#1677FF" stroke-width="1" stroke-opacity="0.6"/><path d="M10.5 16.5h3" stroke="#1677FF" stroke-width="1.5" stroke-linecap="round"/></svg>';
-                } else if (n.indexOf('tvos') !== -1 || n.indexOf('appletv') !== -1) {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F7"/><rect x="4.5" y="5.5" width="15" height="13" rx="3.5" fill="#E4E5E8" stroke="#1D1D1F" stroke-width="1.5"/><path d="M8.2 9.5c-.1.2-.4.4-.7.4-.1-.3.2-.6.4-.8.2-.2.5-.3.7-.3 0 .3-.1.5-.4.7zm.8 2.1c0 .7.5 1 .5 1-.2.4-.4.8-.8.8-.3 0-.4-.2-.8-.2s-.5.2-.8.2c-.4 0-.8-.6-1-1.1-.4-1 0-2.1.8-2.1.4 0 .7.2.9.2.2 0 .5-.3.9-.3.2 0 .8.1 1.1.5-.7.3-.7.8-.7.8z" fill="#1D1D1F"/><path d="M12.5 9.2v5M11.5 10.3h2M14.5 11.2l1.2 3.2 1.2-3.2" stroke="#1D1D1F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-                } else if (n.indexOf('mac') !== -1) {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="4.5" y="5.5" width="15" height="10" rx="1.5" stroke="#1677FF" stroke-width="1.6" fill="#BAE0FF" fill-opacity="0.35"/><circle cx="12" cy="7" r="0.6" fill="#1677FF"/><path d="M9.5 18.5h5m-2.5-3v3" stroke="#1677FF" stroke-width="1.6" stroke-linecap="round"/></svg>';
-                } else if (n.indexOf('win') !== -1) {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><path d="M4.5 5.5l6-.8v6.3h-6V5.5zm7-.9l7.5-1v7.2h-7.5V4.6zM4.5 12.5h6v6.3l-6-.8v-5.5zm7 0h7.5v7.2l-7.5-1v-6.2z" fill="#0078D4"/></svg>';
-                } else if (n.indexOf('linux') !== -1) {
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFFBE6"/><path d="M12 4.5a3 3 0 00-3 3v4a3 3 0 006 0v-4a3 3 0 00-3-3z" fill="#262626"/><ellipse cx="12" cy="13" rx="3.5" ry="4" fill="#FAAD14"/><polygon points="11,8 13,8 12,9.5" fill="#FA8C16"/></svg>';
-                } else if (n.indexOf('鸿蒙') !== -1 || n.indexOf('harmony') !== -1 || n.indexOf('hos') !== -1) {
-                    // 鸿蒙系统 (HarmonyOS)
-                    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#EBF3FF"/><circle cx="12" cy="10" r="4.2" stroke="#0A59F7" stroke-width="2.2"/><path d="M6 16.8h12" stroke="#0A59F7" stroke-width="2.2" stroke-linecap="round"/></svg>';
+            var n = (name || '').trim().toLowerCase();
+            var rules = (isPlatform ? iconDefs.platform : iconDefs.category) || [];
+            for (var i = 0; i < rules.length; i++) {
+                var rule = rules[i];
+                if (rule.exact && rule.exact.indexOf(n) !== -1) {
+                    return rule.svg;
                 }
-                return DEFAULT_ITEM_ICON_SVG;
-            }
-
-            // 分类图标
-            if (n === '__all__' || n === '全部' || n === 'all') {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.5" fill="#1677FF"/></svg>';
-            } else if (n.indexOf('ai') !== -1 || n.indexOf('agent') !== -1 || n.indexOf('智能') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F4FF"/><path d="M12 3.8v2.2" stroke="#1677FF" stroke-width="1.8" stroke-linecap="round"/><rect x="5.5" y="6" width="13" height="11.5" rx="3.5" fill="#BAE0FF" fill-opacity="0.35" stroke="#1677FF" stroke-width="1.6"/><circle cx="9.5" cy="11.2" r="1.3" fill="#1677FF"/><circle cx="14.5" cy="11.2" r="1.3" fill="#1677FF"/><path d="M10 14.5c.6.5 1.4.7 2 .7s1.4-.2 2-.7" stroke="#1677FF" stroke-width="1.4" stroke-linecap="round"/><path d="M3.8 11.5H5.5M18.5 11.5H20.2" stroke="#1677FF" stroke-width="1.6" stroke-linecap="round"/></svg>';
-            } else if (n.indexOf('emby') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F6FFED"/><path d="M8.5 6.8c0-.7.8-1.1 1.4-.7l8.2 4.7c.6.4.6 1.3 0 1.6l-8.2 4.7c-.6.4-1.4 0-1.4-.7V6.8z" fill="#52C41A"/></svg>';
-            } else if (n.indexOf('jellyfin') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F9F0FF"/><path d="M12 4.5l6.5 4.5-2.5 9.5h-8L5.5 9 12 4.5z" fill="#722ED1"/><path d="M12 8.5l3.5 2.5-1.5 5h-4L8.5 11 12 8.5z" fill="#D3ADF7"/></svg>';
-            } else if (n.indexOf('plex') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF7E6"/><rect x="5.5" y="6.5" width="2.2" height="11" rx="1.1" fill="#434343"/><path d="M9 6.5l5.5 5.5-5.5 5.5h3.2l5.5-5.5-5.5-5.5H9z" fill="#FA8C16"/></svg>';
-            } else if (n.indexOf('audio') !== -1 || n.indexOf('book') !== -1 || n.indexOf('书') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF2E8"/><path d="M5.5 17.5A2 2 0 017.5 16H18V6.5A1.5 1.5 0 0016.5 5h-9A2 2 0 005.5 7v10.5z" fill="#FFBB96" fill-opacity="0.35" stroke="#FA541C" stroke-width="1.6"/><path d="M5.5 17.5A2 2 0 017.5 16H18" stroke="#FA541C" stroke-width="1.6"/><path d="M8.5 10.5a3.5 3.5 0 017 0" stroke="#FA541C" stroke-width="1.6" stroke-linecap="round"/><rect x="7" y="10" width="2" height="3.5" rx="1" fill="#FA541C"/><rect x="15" y="10" width="2" height="3.5" rx="1" fill="#FA541C"/></svg>';
-            } else if (n.indexOf('navi') !== -1 || n.indexOf('music') !== -1 || n.indexOf('音') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6F7FF"/><path d="M9 16.5a2.2 2.2 0 11-2.2-2.2c.4 0 .9.1 1.2.3V7l8-2v7.5a2.2 2.2 0 11-2.2-2.2c.4 0 .9.1 1.2.3V7.2l-6 1.5V16.5z" fill="#1890FF"/></svg>';
-            } else if (n.indexOf('iptv') !== -1 || n.indexOf('tv') !== -1 || n.indexOf('视') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#FFF0F6"/><rect x="4" y="6.5" width="16" height="11.5" rx="2.5" stroke="#EB2F96" stroke-width="1.6" fill="#FFD6E7" fill-opacity="0.35"/><path d="M10.5 9.8l4.2 2.45-4.2 2.45V9.8z" fill="#EB2F96"/><path d="M9.5 4.5l2.5 2 2.5-2M9 19.5h6" stroke="#EB2F96" stroke-width="1.5" stroke-linecap="round"/></svg>';
-            } else if (n.indexOf('工') !== -1 || n.indexOf('tool') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#F5F5F5"/><path d="M14.7 6.3a3.2 3.2 0 00-3.9.5l3.4 3.4-1.4 1.4-3.4-3.4a3.2 3.2 0 00-.5 3.9l-4 4a1.5 1.5 0 002.1 2.1l4-4a3.2 3.2 0 003.9-.5l-3.4-3.4 1.4-1.4 3.4 3.4a3.2 3.2 0 00.5-3.9l-2.1-2.1z" fill="#595959"/></svg>';
-            } else if (n.indexOf('代理') !== -1 || n.indexOf('proxy') !== -1 || n.indexOf('clash') !== -1) {
-                return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect width="24" height="24" rx="6" fill="#E6FFFB"/><path d="M4.5 11.5l14-6-6 14-2.5-5.5-5.5-2.5z" fill="#13C2C2"/><path d="M10 14l8.5-8.5" stroke="#E6FFFB" stroke-width="1.4"/></svg>';
+                if (rule.keywords) {
+                    for (var j = 0; j < rule.keywords.length; j++) {
+                        if (n.indexOf(rule.keywords[j]) !== -1) {
+                            return rule.svg;
+                        }
+                    }
+                }
             }
             return DEFAULT_ITEM_ICON_SVG;
         }

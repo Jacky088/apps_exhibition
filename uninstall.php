@@ -19,6 +19,7 @@ function apps_exhibition_uninstall_site() {
 
     $options = [
         'apps_exhibition_db_version',
+        'apps_exhibition_version',
         'apps_exhibition_filter_categories',
         'apps_exhibition_platform_categories',
         'apps_exhibition_category_icons',

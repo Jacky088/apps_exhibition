@@ -217,7 +217,10 @@
                 if (visibleCount === 0) {
                     var noResultsMsg = document.createElement('div');
                     noResultsMsg.className = 'no-results-message ae-empty-state';
-                    noResultsMsg.innerHTML = '<svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="#94a3b8" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><path d="M9.5 15.5a3.5 3.5 0 0 1 5 0"/></svg><p>' + ((typeof appsExhibitionFront !== 'undefined' && appsExhibitionFront.noResults) ? appsExhibitionFront.noResults : '该分类下暂无应用。') + '</p>';
+                    noResultsMsg.innerHTML = '<svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="#94a3b8" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><path d="M9.5 15.5a3.5 3.5 0 0 1 5 0"/></svg>';
+                    var noResultsText = document.createElement('p');
+                    noResultsText.textContent = (typeof appsExhibitionFront !== 'undefined' && appsExhibitionFront.noResults) ? appsExhibitionFront.noResults : '该分类下暂无应用。';
+                    noResultsMsg.appendChild(noResultsText);
                     appsList.appendChild(noResultsMsg);
                 }
             }

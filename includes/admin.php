@@ -107,9 +107,13 @@ function apps_exhibition_parse_downloads( $raw ) {
         return $decoded;
     }
 
-    // 回退：兼容旧的 PHP 序列化格式
-    $legacy = maybe_unserialize( $raw );
-    return is_array( $legacy ) ? $legacy : [];
+    // 回退：兼容旧的 PHP 序列化格式（禁用对象反序列化防止 POP 链攻击）
+    if ( is_serialized( $raw ) ) {
+        $legacy = @unserialize( trim( $raw ), [ 'allowed_classes' => false ] );
+        return is_array( $legacy ) ? $legacy : [];
+    }
+
+    return [];
 }
 
 /**
@@ -160,6 +164,11 @@ function apps_exhibition_delete_orphan_attachments( array $urls ) {
             continue;
         }
 
+        // 仍被分类或平台自定义图标引用则保留
+        if ( in_array( $url, Apps_Exhibition::get_all_category_icons(), true ) || in_array( $url, Apps_Exhibition::get_all_platform_icons(), true ) ) {
+            continue;
+        }
+
         wp_delete_attachment( $attachment_id, true );
     }
 }
@@ -181,8 +190,15 @@ function apps_exhibition_handle_form() {
         add_settings_error( 'apps_exhibition_messages', 'error', __( '应用名称不能为空。', 'apps-exhibition' ), 'error' );
         return false;
     }
+    if ( ( function_exists( 'mb_strlen' ) ? mb_strlen( $app_name, 'UTF-8' ) : strlen( $app_name ) ) > 100 ) {
+        add_settings_error( 'apps_exhibition_messages', 'error', __( '应用名称不能超过 100 个字符。', 'apps-exhibition' ), 'error' );
+        return false;
+    }
 
     $app_badge = sanitize_text_field( wp_unslash( $_POST['app_badge'] ?? '' ) );
+    if ( ( function_exists( 'mb_strlen' ) ? mb_strlen( $app_badge, 'UTF-8' ) : strlen( $app_badge ) ) > 50 ) {
+        $app_badge = function_exists( 'mb_substr' ) ? mb_substr( $app_badge, 0, 50, 'UTF-8' ) : substr( $app_badge, 0, 50 );
+    }
 
     $app_description = sanitize_textarea_field( wp_unslash( $_POST['app_description'] ?? '' ) );
     if ( empty( $app_description ) ) {
@@ -191,8 +207,8 @@ function apps_exhibition_handle_form() {
     }
 
     $app_icon = esc_url_raw( wp_unslash( $_POST['app_icon'] ?? '' ) );
-    if ( empty( $app_icon ) ) {
-        add_settings_error( 'apps_exhibition_messages', 'error', __( '应用图标不能为空。', 'apps-exhibition' ), 'error' );
+    if ( empty( $app_icon ) || ( ! Apps_Exhibition::is_safe_url( $app_icon ) && 0 !== strpos( $app_icon, '/' ) ) ) {
+        add_settings_error( 'apps_exhibition_messages', 'error', __( '应用图标不能为空且必须为有效链接。', 'apps-exhibition' ), 'error' );
         return false;
     }
 
@@ -418,14 +434,23 @@ function apps_exhibition_handle_bulk_delete() {
     global $wpdb;
     $table = $wpdb->prefix . 'apps_exhibition';
 
+    $clean_ids = array_values( array_filter( array_map( 'intval', $ids ), function ( $id ) {
+        return $id > 0;
+    } ) );
+
+    if ( empty( $clean_ids ) ) {
+        $redirect_args = apps_exhibition_get_redirect_args( [ 'message' => 'error' ] );
+        wp_safe_redirect( add_query_arg( $redirect_args, admin_url( 'admin.php?page=apps-exhibition' ) ) );
+        exit;
+    }
+
     // 删除前先取回各应用的图标 URL，删除成功后据此清理媒体库孤儿图片
-    $ids_csv = implode( ',', array_map( 'intval', $ids ) );
-    $icon_urls = $wpdb->get_col( "SELECT app_icon FROM {$table} WHERE id IN ({$ids_csv})" );
+    $placeholders = implode( ',', array_fill( 0, count( $clean_ids ), '%d' ) );
+    $icon_urls    = $wpdb->get_col( $wpdb->prepare( "SELECT app_icon FROM {$table} WHERE id IN ({$placeholders})", $clean_ids ) );
 
     $deleted_count = 0;
-    foreach ( $ids as $id ) {
-        $id = intval( $id );
-        if ( $id > 0 && $wpdb->delete( $table, [ 'id' => $id ], [ '%d' ] ) ) {
+    foreach ( $clean_ids as $id ) {
+        if ( $wpdb->delete( $table, [ 'id' => $id ], [ '%d' ] ) ) {
             $deleted_count++;
         }
     }
@@ -484,8 +509,14 @@ function apps_exhibition_handle_bulk_move() {
     $table = $wpdb->prefix . 'apps_exhibition';
 
     // 一次性取回所选应用的当前分类，PHP 内完成替换后逐条回写
-    $ids_csv = implode( ',', array_map( 'intval', $ids ) );
-    $rows    = $wpdb->get_results( "SELECT id, app_filter_category FROM {$table} WHERE id IN ({$ids_csv})", ARRAY_A );
+    $clean_ids    = array_values( array_filter( array_map( 'intval', $ids ), function ( $id ) {
+        return $id > 0;
+    } ) );
+    if ( empty( $clean_ids ) ) {
+        $redirect( 'bulk_move_error' );
+    }
+    $placeholders = implode( ',', array_fill( 0, count( $clean_ids ), '%d' ) );
+    $rows         = $wpdb->get_results( $wpdb->prepare( "SELECT id, app_filter_category FROM {$table} WHERE id IN ({$placeholders})", $clean_ids ), ARRAY_A );
 
     if ( empty( $rows ) ) {
         $redirect( 'bulk_move_error' );

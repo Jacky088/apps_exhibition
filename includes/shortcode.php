@@ -38,7 +38,7 @@ function apps_exhibition_shortcode( $atts = [] ) {
     // 构建 ID -> app 映射
     $apps_by_id = [];
     foreach ( $all_apps as $app ) {
-        $apps_by_id[ $app['id'] ] = $app;
+        $apps_by_id[ (int) $app['id'] ] = $app;
     }
 
     // 获取所有使用中的筛选分类
@@ -216,11 +216,7 @@ function apps_exhibition_shortcode( $atts = [] ) {
             <?php
             $display_apps = $all_apps;
             if ( $filter_category !== '__all__' && ! empty( $sorted_apps_by_category[ $filter_category ] ) ) {
-                $ordered_ids = $sorted_apps_by_category[ $filter_category ];
-                $apps_by_id  = [];
-                foreach ( $all_apps as $app ) {
-                    $apps_by_id[ (int) $app['id'] ] = $app;
-                }
+                $ordered_ids    = $sorted_apps_by_category[ $filter_category ];
                 $sorted_display = [];
                 $used_ids       = [];
                 foreach ( $ordered_ids as $oid ) {

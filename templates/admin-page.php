@@ -90,13 +90,13 @@ if ( isset( $_GET['message'] ) ) {
 
     <!-- 选项卡导航 -->
     <div class="ae-nav-tabs">
-        <a href="?page=apps-exhibition&tab=apps" class="ae-nav-tab <?php echo $current_tab === 'apps' ? 'is-active' : ''; ?>">
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=apps-exhibition&tab=apps' ) ); ?>" class="ae-nav-tab <?php echo $current_tab === 'apps' ? 'is-active' : ''; ?>">
             <?php esc_html_e( '应用管理', 'apps-exhibition' ); ?>
         </a>
-        <a href="?page=apps-exhibition&tab=settings" class="ae-nav-tab <?php echo $current_tab === 'settings' ? 'is-active' : ''; ?>">
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=apps-exhibition&tab=settings' ) ); ?>" class="ae-nav-tab <?php echo $current_tab === 'settings' ? 'is-active' : ''; ?>">
             <?php esc_html_e( '分类设置', 'apps-exhibition' ); ?>
         </a>
-        <a href="?page=apps-exhibition&tab=home_posters" class="ae-nav-tab <?php echo $current_tab === 'home_posters' ? 'is-active' : ''; ?>">
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=apps-exhibition&tab=home_posters' ) ); ?>" class="ae-nav-tab <?php echo $current_tab === 'home_posters' ? 'is-active' : ''; ?>">
             <?php esc_html_e( '首页海报', 'apps-exhibition' ); ?>
         </a>
     </div>
@@ -479,12 +479,12 @@ if ( isset( $_GET['message'] ) ) {
 
                     <div class="ae-form-row">
                         <label for="app_name"><?php esc_html_e( '应用名称', 'apps-exhibition' ); ?> <span class="required">*</span></label>
-                        <input name="app_name" type="text" id="app_name" class="ae-input" placeholder="<?php esc_attr_e( '输入应用名称', 'apps-exhibition' ); ?>" required />
+                        <input name="app_name" type="text" id="app_name" class="ae-input" maxlength="100" placeholder="<?php esc_attr_e( '输入应用名称', 'apps-exhibition' ); ?>" required />
                     </div>
 
                     <div class="ae-form-row">
                         <label for="app_badge"><?php esc_html_e( '应用标签 / 徽章（选填）', 'apps-exhibition' ); ?></label>
-                        <input name="app_badge" type="text" id="app_badge" class="ae-input" placeholder="<?php esc_attr_e( '如：热门、推荐、官方、限免（建议不超过4字）', 'apps-exhibition' ); ?>" />
+                        <input name="app_badge" type="text" id="app_badge" class="ae-input" maxlength="50" placeholder="<?php esc_attr_e( '如：热门、推荐、官方、限免（建议不超过4字）', 'apps-exhibition' ); ?>" />
                     </div>
 
                     <div class="ae-form-row">
