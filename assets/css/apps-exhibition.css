@@ -114,6 +114,22 @@
     font-weight: bold;
 }
 
+/* 兼容 Swiper 12+ 注入的 SVG 导航图标方向（默认 SVG 指向右侧，左箭头需旋转 180°） */
+#apps-exhibition-root .swiper-button-prev svg,
+#apps-exhibition-root .swiper-button-prev .swiper-navigation-icon {
+    transform: rotate(180deg);
+}
+
+#apps-exhibition-root .swiper-rtl .swiper-button-prev svg,
+#apps-exhibition-root .swiper-rtl .swiper-button-prev .swiper-navigation-icon {
+    transform: rotate(0deg);
+}
+
+#apps-exhibition-root .swiper-rtl .swiper-button-next svg,
+#apps-exhibition-root .swiper-rtl .swiper-button-next .swiper-navigation-icon {
+    transform: rotate(180deg);
+}
+
 #apps-exhibition-root .home-posters-container:hover .swiper-button-prev,
 #apps-exhibition-root .home-posters-container:hover .swiper-button-next {
     opacity: 1;
