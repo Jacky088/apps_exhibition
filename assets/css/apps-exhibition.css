@@ -99,6 +99,8 @@
 #apps-exhibition-root .swiper-button-prev,
 #apps-exhibition-root .swiper-button-next {
     display: flex;
+    align-items: center;
+    justify-content: center;
     color: #fff;
     opacity: 0;
     transition: opacity 0.3s ease;
@@ -108,26 +110,22 @@
     border-radius: 50%;
 }
 
+/* 使用内置 SVG 箭头，屏蔽 Swiper 默认字体图标/注入 SVG 及主题伪元素覆盖 */
 #apps-exhibition-root .swiper-button-prev::after,
-#apps-exhibition-root .swiper-button-next::after {
-    font-size: 18px;
-    font-weight: bold;
+#apps-exhibition-root .swiper-button-next::after,
+#apps-exhibition-root .swiper-button-prev svg:not(.ae-swiper-arrow),
+#apps-exhibition-root .swiper-button-next svg:not(.ae-swiper-arrow) {
+    display: none !important;
+    content: none !important;
 }
 
-/* 兼容 Swiper 12+ 注入的 SVG 导航图标方向（默认 SVG 指向右侧，左箭头需旋转 180°） */
-#apps-exhibition-root .swiper-button-prev svg,
-#apps-exhibition-root .swiper-button-prev .swiper-navigation-icon {
-    transform: rotate(180deg);
-}
-
-#apps-exhibition-root .swiper-rtl .swiper-button-prev svg,
-#apps-exhibition-root .swiper-rtl .swiper-button-prev .swiper-navigation-icon {
-    transform: rotate(0deg);
-}
-
-#apps-exhibition-root .swiper-rtl .swiper-button-next svg,
-#apps-exhibition-root .swiper-rtl .swiper-button-next .swiper-navigation-icon {
-    transform: rotate(180deg);
+#apps-exhibition-root .swiper-button-prev .ae-swiper-arrow,
+#apps-exhibition-root .swiper-button-next .ae-swiper-arrow {
+    width: 20px;
+    height: 20px;
+    display: block;
+    flex-shrink: 0;
+    transform: none !important;
 }
 
 #apps-exhibition-root .home-posters-container:hover .swiper-button-prev,

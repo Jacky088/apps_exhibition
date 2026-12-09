@@ -170,8 +170,12 @@ function apps_exhibition_shortcode( $atts = [] ) {
                 </div>
                 <div class="swiper-pagination"></div>
                 <!-- 导航箭头 -->
-                <div class="swiper-button-prev"></div>
-                <div class="swiper-button-next"></div>
+                <div class="swiper-button-prev">
+                    <svg class="ae-swiper-arrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+                <div class="swiper-button-next">
+                    <svg class="ae-swiper-arrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
             </div>
         <?php endif; ?>
 
